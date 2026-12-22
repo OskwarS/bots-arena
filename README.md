@@ -46,8 +46,6 @@ W każdej turze serwer wysyła obu botom planszę i czeka na ruchy najwyżej 100
 | Awaria w trakcie zapisu | Wynik meczu i ranking Elo zapisują się w jednej transakcji. |
 | Powtórki | Gra jest deterministyczna, więc wystarczy zapisać ruchy (400 znaków na mecz), a silnik odtworzy resztę. |
 
-Więcej decyzji wraz z odrzuconymi pomysłami jest w [opisie projektu](docs/projekt.md).
-
 ## Wydajność
 
 W teście na jednym komputerze (Ryzen 5 5600X) serwer prowadził **1000 meczów naraz (2000 botów) bez ani jednej straconej tury**, a przy 2000 meczów stracił 0,003% ruchów.
