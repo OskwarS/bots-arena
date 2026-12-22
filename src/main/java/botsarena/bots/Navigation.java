@@ -4,6 +4,8 @@ import botsarena.game.GameState;
 import botsarena.game.Move;
 import botsarena.game.Player;
 import botsarena.game.Position;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
@@ -18,20 +20,47 @@ final class Navigation {
         return player == Player.A ? state.positionA() : state.positionB();
     }
 
+    /**
+     * Picks at random among equally near cells. With a fixed order two bots would keep choosing
+     * the same cell, and since neither may enter it, both would stand still until the match ends.
+     */
     static Optional<Position> nearest(GameState state, Position from, Predicate<Position> wanted) {
-        Position nearest = null;
+        List<Position> nearest = new ArrayList<>();
         int shortest = Integer.MAX_VALUE;
         for (int y = 0; y < state.rows().size(); y++) {
             for (int x = 0; x < state.rows().get(y).length(); x++) {
                 Position cell = new Position(x, y);
-                int distance = Math.abs(x - from.x()) + Math.abs(y - from.y());
-                if (distance < shortest && wanted.test(cell)) {
-                    nearest = cell;
+                int distance = distance(from, cell);
+                if (distance > shortest || !wanted.test(cell)) {
+                    continue;
+                }
+                if (distance < shortest) {
+                    nearest.clear();
                     shortest = distance;
                 }
+                nearest.add(cell);
             }
         }
-        return Optional.ofNullable(nearest);
+        if (nearest.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(nearest.get(ThreadLocalRandom.current().nextInt(nearest.size())));
+    }
+
+    /**
+     * Like {@link #nearest}, but only cells closer to me than to the opponent. Without this, two
+     * bots that meet keep taking the same few cells from each other until the match ends.
+     */
+    static Optional<Position> nearestReachedFirst(
+            GameState state, Player me, Predicate<Position> wanted) {
+        Position mine = positionOf(me, state);
+        Position theirs = positionOf(me == Player.A ? Player.B : Player.A, state);
+        return nearest(state, mine,
+                cell -> wanted.test(cell) && distance(mine, cell) < distance(theirs, cell));
+    }
+
+    private static int distance(Position a, Position b) {
+        return Math.abs(a.x() - b.x()) + Math.abs(a.y() - b.y());
     }
 
     static Move step(Position from, Position target) {

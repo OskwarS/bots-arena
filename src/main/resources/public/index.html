@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BotsArena</title>
+    <link rel="icon" href="favicon.svg">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+    <h1>BotsArena</h1>
+    <p>Programy walczą o terytorium. Każdy ma 100 ms na ruch; kto przegapi 5 tur z rzędu, przegrywa walkowerem.</p>
+</header>
+<main>
+    <section>
+        <h2>Na żywo <span id="connection" class="note"></span></h2>
+        <div id="live" class="boards"></div>
+        <p id="no-matches" class="note">Czekam na mecz…</p>
+    </section>
+    <section id="replay" hidden>
+        <h2>Powtórka</h2>
+        <div id="replay-board" class="boards"></div>
+        <div class="controls">
+            <button id="replay-play" type="button">Pauza</button>
+            <input id="replay-turn" type="range" min="0" value="0" aria-label="Tura">
+            <button id="replay-close" type="button">Zamknij</button>
+        </div>
+    </section>
+    <div class="columns">
+        <section>
+            <h2>Ranking Elo</h2>
+            <table>
+                <thead><tr><th>#</th><th>Bot</th><th>Elo</th><th>W</th><th>R</th><th>P</th></tr></thead>
+                <tbody id="ranking"></tbody>
+            </table>
+        </section>
+        <section>
+            <h2>Ostatnie mecze</h2>
+            <table>
+                <thead><tr><th>Mecz</th><th>Wynik</th><th>Zakończenie</th><th></th></tr></thead>
+                <tbody id="matches"></tbody>
+            </table>
+        </section>
+    </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

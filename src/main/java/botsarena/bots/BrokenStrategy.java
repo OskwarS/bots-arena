@@ -20,7 +20,7 @@ public final class BrokenStrategy implements Strategy {
     public Move choose(Player me, GameState state) {
         double dice = ThreadLocalRandom.current().nextDouble();
         if (dice < LONG_HANG_CHANCE) {
-            hang(1000);
+            hang(2000);
         } else if (dice < LONG_HANG_CHANCE + SHORT_HANG_CHANCE) {
             hang(150);
         }

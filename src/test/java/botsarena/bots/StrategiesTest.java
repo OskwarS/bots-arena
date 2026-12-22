@@ -8,18 +8,21 @@ import botsarena.game.GameState;
 import botsarena.game.Move;
 import botsarena.game.Player;
 import botsarena.game.Position;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StrategiesTest {
 
     @Test
     void hunterPrefersTheOpponentsCellsOverCloserFreeOnes() {
-        GameState state = new GameState(0, new Position(2, 0), new Position(5, 0), List.of("..A.BB"));
+        GameState state = new GameState(0, new Position(2, 0), new Position(8, 0), List.of("..A.BBBBB"));
         assertEquals(Move.RIGHT, new HunterStrategy().choose(Player.A, state));
-        GameState mirrored = new GameState(0, new Position(3, 0), new Position(0, 0), List.of("BB.A.."));
+        GameState mirrored = new GameState(0, new Position(6, 0), new Position(0, 0), List.of("BBBBB.A.."));
         assertEquals(Move.LEFT, new HunterStrategy().choose(Player.A, mirrored));
     }
 
@@ -30,6 +33,27 @@ class StrategiesTest {
         GameState rowDone = new GameState(0, new Position(2, 0), new Position(2, 2),
                 List.of("AAA", "...", "..B"));
         assertEquals(Move.DOWN, new SweeperStrategy().choose(Player.A, rowDone));
+    }
+
+    /** Bots used to meet, swap places until the last turn and leave most of the board empty. */
+    @ParameterizedTest
+    @CsvSource({"greedy,greedy", "greedy,hunter", "hunter,hunter", "hunter,sweeper"})
+    void botsDoNotGetStuckOnEachOther(String a, String b) {
+        for (int i = 0; i < 20; i++) {
+            Strategy botA = Strategies.byName(a);
+            Strategy botB = Strategies.byName(b);
+            Game game = new Game(GameConfig.STANDARD);
+            Set<Position> visitedLate = new HashSet<>();
+            while (!game.isFinished()) {
+                GameState state = game.state();
+                if (state.turn() >= 140) {
+                    visitedLate.add(state.positionA());
+                    visitedLate.add(state.positionB());
+                }
+                game.play(botA.choose(Player.A, state), botB.choose(Player.B, state));
+            }
+            assertTrue(visitedLate.size() >= 15, "stuck on " + visitedLate);
+        }
     }
 
     @ParameterizedTest

@@ -34,23 +34,28 @@ public final class MatchRunner {
     private final MatchRules rules;
     private final Seat seatA;
     private final Seat seatB;
+    private final TurnListener listener;
     private final Game game;
     private final List<TurnMoves> moves = new ArrayList<>();
 
-    public MatchRunner(String matchId, MatchRules rules, BotConnection botA, BotConnection botB) {
+    public MatchRunner(String matchId, MatchRules rules, BotConnection botA, BotConnection botB,
+            TurnListener listener) {
         this.matchId = matchId;
         this.rules = rules;
         this.seatA = new Seat(Player.A, botA);
         this.seatB = new Seat(Player.B, botB);
+        this.listener = listener;
         this.game = new Game(rules.game());
     }
 
     public MatchResult run() throws InterruptedException {
         while (!game.isFinished()) {
             playTurn();
+            listener.onTurn(game.state(), seatA.missedInARow, seatB.missedInARow);
             if (hasFailed(seatA) || hasFailed(seatB)) {
                 return forfeit();
             }
+            Thread.sleep(rules.turnPause());
         }
         return result(game.state().leader(), EndReason.TURNS_PLAYED);
     }

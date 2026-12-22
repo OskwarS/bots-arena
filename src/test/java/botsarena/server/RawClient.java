@@ -24,8 +24,12 @@ final class RawClient implements WebSocket.Listener {
     private final WebSocket socket;
 
     RawClient(int port) {
+        this(port, "/bot");
+    }
+
+    RawClient(int port, String path) {
         socket = HTTP.newWebSocketBuilder()
-                .buildAsync(URI.create("ws://localhost:" + port + "/bot"), this).join();
+                .buildAsync(URI.create("ws://localhost:" + port + path), this).join();
     }
 
     static RawClient joined(int port, String name) throws Exception {

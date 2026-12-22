@@ -11,7 +11,8 @@ public final class GreedyStrategy implements Strategy {
     @Override
     public Move choose(Player me, GameState state) {
         Position from = Navigation.positionOf(me, state);
-        return Navigation.nearest(state, from, cell -> state.ownerAt(cell) != me)
+        return Navigation.nearestReachedFirst(state, me, cell -> state.ownerAt(cell) != me)
+                .or(() -> Navigation.nearest(state, from, cell -> state.ownerAt(cell) != me))
                 .map(target -> Navigation.step(from, target))
                 .orElse(Move.STAY);
     }

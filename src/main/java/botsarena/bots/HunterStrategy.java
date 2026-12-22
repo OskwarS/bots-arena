@@ -12,7 +12,10 @@ public final class HunterStrategy implements Strategy {
     public Move choose(Player me, GameState state) {
         Player opponent = me == Player.A ? Player.B : Player.A;
         Position from = Navigation.positionOf(me, state);
-        return Navigation.nearest(state, from, cell -> state.ownerAt(cell) == opponent)
+        return Navigation.nearestReachedFirst(state, me, cell -> state.ownerAt(cell) == opponent)
+                .or(() -> Navigation.nearestReachedFirst(
+                        state, me, cell -> state.ownerAt(cell) == null))
+                .or(() -> Navigation.nearest(state, from, cell -> state.ownerAt(cell) != me))
                 .map(target -> Navigation.step(from, target))
                 .orElse(Move.STAY);
     }

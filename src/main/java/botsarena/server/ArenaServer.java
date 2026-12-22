@@ -1,9 +1,12 @@
 package botsarena.server;
 
+import botsarena.game.Game;
 import botsarena.game.Player;
 import botsarena.match.MatchResult;
 import botsarena.match.MatchRunner;
 import io.javalin.Javalin;
+import io.javalin.http.staticfiles.Location;
+import io.javalin.websocket.WsConfig;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -21,6 +24,8 @@ public final class ArenaServer implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(ArenaServer.class);
     private static final int MAX_MESSAGE_BYTES = 4096;
+    private static final int MAX_VIEWERS = 200;
+    private static final Duration FRAME_INTERVAL = Duration.ofMillis(50);
     private static final Duration IDLE_TIMEOUT = Duration.ofSeconds(30);
 
     private final ServerConfig config;
@@ -28,26 +33,36 @@ public final class ArenaServer implements AutoCloseable {
     private final BotRegistry registry = new BotRegistry();
     private final Matchmaker<ConnectedBot> matchmaker;
     private final ExecutorService matches = Executors.newVirtualThreadPerTaskExecutor();
-    private final ScheduledExecutorService pinger = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    private final LiveFeed live = new LiveFeed(MAX_VIEWERS);
     private final Javalin app;
 
-    public ArenaServer(ServerConfig config, Consumer<MatchReport> onMatchFinished) {
+    /** @param routes adds more HTTP endpoints to the same server */
+    public ArenaServer(ServerConfig config, Consumer<MatchReport> onMatchFinished,
+            Consumer<Javalin> routes) {
         this.config = config;
         this.onMatchFinished = onMatchFinished;
         this.matchmaker = new Matchmaker<>((a, b) -> matches.submit(() -> playAndReturn(a, b)));
         BotEndpoint endpoint = new BotEndpoint(config, registry, matchmaker);
         this.app = Javalin.create(javalin -> {
             javalin.showJavalinBanner = false;
+            javalin.staticFiles.add("/public", Location.CLASSPATH);
             javalin.jetty.modifyWebSocketServletFactory(
                     factory -> factory.setMaxTextMessageSize(MAX_MESSAGE_BYTES));
         });
+        app.before(ctx -> ctx.header("Content-Security-Policy",
+                "default-src 'self'; connect-src 'self' ws: wss:"));
         app.ws("/bot", ws -> endpoint.configure(ws, IDLE_TIMEOUT));
+        app.ws("/live", this::configureViewers);
+        routes.accept(app);
     }
 
     public void start() {
         app.start(config.port());
         long interval = config.pingInterval().toMillis();
-        pinger.scheduleAtFixedRate(this::pingAll, interval, interval, TimeUnit.MILLISECONDS);
+        timer.scheduleAtFixedRate(this::pingAll, interval, interval, TimeUnit.MILLISECONDS);
+        long frame = FRAME_INTERVAL.toMillis();
+        timer.scheduleAtFixedRate(live::publish, frame, frame, TimeUnit.MILLISECONDS);
     }
 
     public int port() {
@@ -56,7 +71,7 @@ public final class ArenaServer implements AutoCloseable {
 
     @Override
     public void close() {
-        pinger.shutdownNow();
+        timer.shutdownNow();
         stopMatches();
         app.stop();
     }
@@ -73,11 +88,22 @@ public final class ArenaServer implements AutoCloseable {
         }
     }
 
+    private void configureViewers(WsConfig ws) {
+        ws.onConnect(ctx -> {
+            // This send() blocks, which is fine here: it runs on the viewer's own thread.
+            if (!live.addViewer(ctx.sessionId(), ctx::send)) {
+                ctx.closeSession(1013, "Too many viewers");
+            }
+        });
+        ws.onClose(ctx -> live.removeViewer(ctx.sessionId()));
+    }
+
     private void playAndReturn(ConnectedBot botA, ConnectedBot botB) {
         String matchId = UUID.randomUUID().toString();
         try {
             play(matchId, botA, botB);
             Thread.sleep(config.matchBreak());
+            live.remove(matchId);
             matchmaker.enter(List.of(botA, botB));
         } catch (InterruptedException e) {
             LOG.info("Match {} interrupted by server shutdown", matchId);
@@ -88,8 +114,14 @@ public final class ArenaServer implements AutoCloseable {
             throws InterruptedException {
         try {
             LOG.info("Match {} started: {} vs {}", matchId, botA.name(), botB.name());
+            live.update(new LiveMatch(matchId, botA.name(), botB.name(),
+                    new Game(config.rules().game()).state(), 0, 0, null));
             MatchResult result = new MatchRunner(
-                    matchId, config.rules(), botA.session(), botB.session()).run();
+                    matchId, config.rules(), botA.session(), botB.session(),
+                    (state, missedA, missedB) -> live.update(new LiveMatch(matchId,
+                            botA.name(), botB.name(), state, missedA, missedB, null))).run();
+            live.update(new LiveMatch(matchId, botA.name(), botB.name(),
+                    result.finalState(), 0, 0, result));
             LOG.info("Match {} finished: winner {}, {} after {} turns", matchId,
                     winnerName(result, botA, botB), result.reason(), result.moves().size());
             sendQuietly(botA, BotProtocol.end(matchId, Player.A, result));

@@ -26,14 +26,14 @@ import org.junit.jupiter.api.Timeout;
 class ArenaServerTest {
 
     private static final MatchRules RULES =
-            new MatchRules(new GameConfig(5, 5, 30), Duration.ofSeconds(5), 5);
+            new MatchRules(new GameConfig(5, 5, 30), Duration.ofSeconds(5), 5, Duration.ZERO);
 
     private final BlockingQueue<MatchReport> reports = new LinkedBlockingQueue<>();
     private ArenaServer server;
 
     @BeforeEach
     void start() {
-        server = new ArenaServer(config(Duration.ofSeconds(60)), reports::add);
+        server = new ArenaServer(config(Duration.ofSeconds(60)), reports::add, app -> { });
         server.start();
     }
 
@@ -157,7 +157,7 @@ class ArenaServerTest {
 
     @Test
     void frozenBotIsDisconnectedWhileARespondingOneStays() throws Exception {
-        try (ArenaServer pinging = new ArenaServer(config(Duration.ofMillis(200)), reports::add)) {
+        try (ArenaServer pinging = new ArenaServer(config(Duration.ofMillis(200)), reports::add, app -> { })) {
             pinging.start();
             RawClient responding = RawClient.joined(pinging.port(), "responding");
             for (int i = 0; i < 5; i++) {
@@ -185,10 +185,10 @@ class ArenaServerTest {
 
     @Test
     void hungBotDoesNotDelayAParallelMatch() throws Exception {
-        MatchRules rules = new MatchRules(new GameConfig(5, 5, 30), Duration.ofMillis(500), 5);
+        MatchRules rules = new MatchRules(new GameConfig(5, 5, 30), Duration.ofMillis(500), 5, Duration.ZERO);
         ServerConfig config = new ServerConfig(
                 0, RawClient.KEY, rules, Duration.ofSeconds(60), Duration.ofSeconds(60));
-        try (ArenaServer arena = new ArenaServer(config, reports::add)) {
+        try (ArenaServer arena = new ArenaServer(config, reports::add, app -> { })) {
             arena.start();
             RawClient.joined(arena.port(), "hung1");
             RawClient.joined(arena.port(), "hung2").expect("turn");
@@ -218,6 +218,20 @@ class ArenaServerTest {
         staying.disconnect();
         MatchReport next = nextReport();
         assertEquals(Set.of("staying", "greedy"), Set.of(next.botA(), next.botB()));
+    }
+
+    @Test
+    void viewersWatchMatchesLive() throws Exception {
+        RawClient viewer = new RawClient(server.port(), "/live");
+        assertEquals(0, viewer.expect("live").path("matches").size());
+
+        RawClient.joined(server.port(), "ann");
+        RawClient.joined(server.port(), "bob").expect("turn");
+
+        JsonNode match = viewer.expect("live").path("matches").path(0);
+        assertEquals("ann", match.path("botA").asText());
+        assertEquals("bob", match.path("botB").asText());
+        assertEquals(1, match.path("scoreA").asInt());
     }
 
     private static ServerConfig config(Duration pingInterval) {

@@ -7,6 +7,8 @@ import botsarena.game.GameConfig;
 import botsarena.game.Move;
 import botsarena.game.Player;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.Test;
@@ -186,6 +188,30 @@ class MatchRunnerTest {
     }
 
     @Test
+    void listenerSeesEveryTurnAndTheMissedCount() throws Exception {
+        List<String> seen = new ArrayList<>();
+        BotSession garbage = bot((session, request) -> session.onInvalidMessage());
+        new MatchRunner("match-1", new MatchRules(BOARD, LONG, 3, Duration.ZERO),
+                garbage, answering(Move.STAY),
+                (state, missedA, missedB) -> seen.add(state.turn() + ":" + missedA + ":" + missedB))
+                .run();
+
+        assertEquals(List.of("1:1:0", "2:2:0", "3:3:0"), seen);
+    }
+
+    @Test
+    void pauseBetweenTurnsIsNotTakenFromTheBotsTime() throws Exception {
+        Duration pause = Duration.ofMillis(60);
+        MatchRules rules = new MatchRules(new GameConfig(5, 5, 5), SHORT, 1, pause);
+        long start = System.nanoTime();
+        MatchResult result = new MatchRunner("match-1", rules, answering(Move.STAY),
+                answering(Move.STAY), (state, missedA, missedB) -> { }).run();
+
+        assertEquals(EndReason.TURNS_PLAYED, result.reason());
+        assertTrue(System.nanoTime() - start >= pause.multipliedBy(4).toNanos());
+    }
+
+    @Test
     void recordedMovesReproduceTheFinalState() throws Exception {
         MatchResult result = play(SHORT, answering(Move.DOWN), silent());
 
@@ -197,7 +223,8 @@ class MatchRunnerTest {
 
     private static MatchResult play(Duration limit, BotSession a, BotSession b)
             throws InterruptedException {
-        return new MatchRunner("match-1", new MatchRules(BOARD, limit, 5), a, b).run();
+        return new MatchRunner("match-1", new MatchRules(BOARD, limit, 5, Duration.ZERO), a, b,
+                (state, missedA, missedB) -> { }).run();
     }
 
     private static BotSession answering(Move move) {
