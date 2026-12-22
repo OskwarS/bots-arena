@@ -151,8 +151,8 @@ class ArenaServerTest {
 
     @Test
     void serverRefusesToRunWithoutAKey() {
-        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, " ", RULES, Duration.ofSeconds(1), Duration.ZERO));
-        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, null, RULES, Duration.ofSeconds(1), Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, " ", RULES, Duration.ofSeconds(1), Duration.ZERO, Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, null, RULES, Duration.ofSeconds(1), Duration.ZERO, Duration.ZERO));
     }
 
     @Test
@@ -187,7 +187,7 @@ class ArenaServerTest {
     void hungBotDoesNotDelayAParallelMatch() throws Exception {
         MatchRules rules = new MatchRules(new GameConfig(5, 5, 30), Duration.ofMillis(500), 5, Duration.ZERO);
         ServerConfig config = new ServerConfig(
-                0, RawClient.KEY, rules, Duration.ofSeconds(60), Duration.ofSeconds(60));
+                0, RawClient.KEY, rules, Duration.ofSeconds(60), Duration.ZERO, Duration.ofSeconds(60));
         try (ArenaServer arena = new ArenaServer(config, reports::add, app -> { })) {
             arena.start();
             RawClient.joined(arena.port(), "hung1");
@@ -232,10 +232,13 @@ class ArenaServerTest {
         assertEquals("ann", match.path("botA").asText());
         assertEquals("bob", match.path("botB").asText());
         assertEquals(1, match.path("scoreA").asInt());
+        assertEquals(0, match.path("turn").asInt(), "viewers must see the starting positions");
+        assertEquals(0, match.path("positionA").path("x").asInt());
     }
 
     private static ServerConfig config(Duration pingInterval) {
-        return new ServerConfig(0, RawClient.KEY, RULES, pingInterval, Duration.ofMillis(10));
+        return new ServerConfig(0, RawClient.KEY, RULES, pingInterval,
+                Duration.ofMillis(150), Duration.ofMillis(10));
     }
 
     private void startBot(String name, Strategy strategy) {

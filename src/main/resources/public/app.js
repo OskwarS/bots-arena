@@ -30,10 +30,11 @@ function createBoard() {
     const status = element('p', 'status');
     root.append(players, canvas, status);
 
-    function show(match, statusText) {
+    function show(match, statusText, finished = false) {
         a.textContent = `${match.botA}: ${match.scoreA}`;
         b.textContent = `${match.botB}: ${match.scoreB}`;
         status.textContent = statusText;
+        status.classList.toggle('finished', finished);
         draw(canvas, match);
     }
     return { root, show };
@@ -71,10 +72,15 @@ function resultText(match) {
 
 // --- Live matches ---
 
-const liveBoards = new Map();
+/**
+ * Every match keeps its place on the page. A finished board stays until a new match takes over its
+ * place; if boards were removed, the ones below would jump up in the middle of a match.
+ */
+const slots = [];
 
 function liveStatus(match) {
     if (match.reason) return resultText(match);
+    if (match.turn === 0) return 'Nowy mecz';
     const missed = [];
     if (match.missedA) missed.push(`${match.botA} nie odpowiada: ${match.missedA}/5`);
     if (match.missedB) missed.push(`${match.botB} nie odpowiada: ${match.missedB}/5`);
@@ -83,21 +89,24 @@ function liveStatus(match) {
 
 function showLive(matches) {
     byId('no-matches').hidden = matches.length > 0;
-    const running = new Set(matches.map(match => match.id));
-    for (const [id, board] of liveBoards) {
-        if (!running.has(id)) {
-            board.root.remove();
-            liveBoards.delete(id);
+    for (const slot of slots) {
+        const running = matches.some(match => match.id === slot.match.id);
+        if (!running && !slot.match.reason && !slot.free) {
+            slot.board.show(slot.match, 'Mecz przerwany');
         }
+        slot.free = !running;
     }
     for (const match of matches) {
-        let board = liveBoards.get(match.id);
-        if (!board) {
-            board = createBoard();
-            liveBoards.set(match.id, board);
-            byId('live').append(board.root);
+        let slot = slots.find(taken => taken.match.id === match.id)
+            ?? slots.find(taken => taken.free);
+        if (!slot) {
+            slot = { board: createBoard() };
+            slots.push(slot);
+            byId('live').append(slot.board.root);
         }
-        board.show(match, liveStatus(match));
+        slot.match = match;
+        slot.free = false;
+        slot.board.show(match, liveStatus(match), Boolean(match.reason));
     }
 }
 
@@ -186,7 +195,7 @@ function showReplayTurn() {
     const turn = Number(slider.value);
     const last = replay.frames.length - 1;
     const status = turn === last ? resultText(replay.match) : `Tura ${turn} z ${last}`;
-    replayBoard.show({ ...replay.match, ...replay.frames[turn] }, status);
+    replayBoard.show({ ...replay.match, ...replay.frames[turn] }, status, turn === last);
 }
 
 function setPlaying(value) {

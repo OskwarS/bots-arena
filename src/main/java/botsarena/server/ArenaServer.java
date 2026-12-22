@@ -116,6 +116,7 @@ public final class ArenaServer implements AutoCloseable {
             LOG.info("Match {} started: {} vs {}", matchId, botA.name(), botB.name());
             live.update(new LiveMatch(matchId, botA.name(), botB.name(),
                     new Game(config.rules().game()).state(), 0, 0, null));
+            Thread.sleep(config.startDelay());
             MatchResult result = new MatchRunner(
                     matchId, config.rules(), botA.session(), botB.session(),
                     (state, missedA, missedB) -> live.update(new LiveMatch(matchId,

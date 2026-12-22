@@ -35,6 +35,7 @@ header p, .note { color: var(--muted); }
 .a { color: var(--a); }
 .b { color: var(--b); }
 .status { min-height: 1.5em; margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.status.finished { color: var(--text); font-weight: 600; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 th { text-align: left; color: var(--muted); font-weight: normal; }

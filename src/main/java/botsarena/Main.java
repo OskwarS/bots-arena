@@ -51,7 +51,8 @@ public final class Main {
     private static void startServer() {
         int port = Integer.parseInt(env("PORT", "7070"));
         ServerConfig config = new ServerConfig(port, System.getenv("BOT_KEY"),
-                MatchRules.STANDARD, Duration.ofSeconds(10), Duration.ofSeconds(3));
+                MatchRules.STANDARD, Duration.ofSeconds(10),
+                Duration.ofSeconds(1), Duration.ofSeconds(3));
         ArenaStore store = new ArenaStore(env("DB_PATH", "arena.db"), MATCHES_TO_KEEP);
         ArenaServer server = new ArenaServer(config, store::save, new ApiRoutes(store)::register);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

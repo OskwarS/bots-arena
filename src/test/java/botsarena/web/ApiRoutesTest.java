@@ -42,7 +42,7 @@ class ApiRoutesTest {
     void start() {
         store = new ArenaStore(folder.resolve("arena.db").toString(), 100);
         ServerConfig config = new ServerConfig(0, "key", MatchRules.STANDARD,
-                Duration.ofSeconds(60), Duration.ZERO);
+                Duration.ofSeconds(60), Duration.ZERO, Duration.ZERO);
         server = new ArenaServer(config, store::save, new ApiRoutes(store)::register);
         server.start();
 
