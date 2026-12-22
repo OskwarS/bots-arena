@@ -39,7 +39,7 @@ header p, .note { color: var(--muted); }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 th { text-align: left; color: var(--muted); font-weight: normal; }
-td { overflow-wrap: anywhere; }
+#ranking td:nth-child(2), #matches td:first-child { overflow-wrap: anywhere; }
 #matches td:last-child { text-align: right; }
 th, td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
 
@@ -51,6 +51,7 @@ button {
     color: var(--text);
     font: inherit;
     cursor: pointer;
+    white-space: nowrap;
 }
 button:hover { border-color: var(--muted); }
 
