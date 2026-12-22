@@ -50,6 +50,10 @@ public final class BotSession implements BotConnection {
         return answer;
     }
 
+    public boolean isConnected() {
+        return !disconnected;
+    }
+
     /** Accepts a move only if it answers the current question; anything else is stale. */
     public void onMove(String matchId, int turn, Move move) {
         Pending current = pending.get();

@@ -151,8 +151,8 @@ class ArenaServerTest {
 
     @Test
     void serverRefusesToRunWithoutAKey() {
-        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, " ", RULES, Duration.ofSeconds(1)));
-        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, null, RULES, Duration.ofSeconds(1)));
+        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, " ", RULES, Duration.ofSeconds(1), Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new ServerConfig(0, null, RULES, Duration.ofSeconds(1), Duration.ZERO));
     }
 
     @Test
@@ -173,12 +173,63 @@ class ArenaServerTest {
         }
     }
 
+    @Test
+    void botsKeepPlayingOneMatchAfterAnother() throws Exception {
+        startBot("greedy", new GreedyStrategy());
+        startBot("random", new RandomStrategy());
+
+        Set<String> matchIds = Set.of(
+                nextReport().matchId(), nextReport().matchId(), nextReport().matchId());
+        assertEquals(3, matchIds.size());
+    }
+
+    @Test
+    void hungBotDoesNotDelayAParallelMatch() throws Exception {
+        MatchRules rules = new MatchRules(new GameConfig(5, 5, 30), Duration.ofMillis(500), 5);
+        ServerConfig config = new ServerConfig(
+                0, RawClient.KEY, rules, Duration.ofSeconds(60), Duration.ofSeconds(60));
+        try (ArenaServer arena = new ArenaServer(config, reports::add)) {
+            arena.start();
+            RawClient.joined(arena.port(), "hung1");
+            RawClient.joined(arena.port(), "hung2").expect("turn");
+            startBot(arena.port(), "greedy", new GreedyStrategy());
+            startBot(arena.port(), "random", new RandomStrategy());
+
+            MatchReport first = nextReport();
+            MatchReport second = nextReport();
+            assertEquals(Set.of("greedy", "random"), Set.of(first.botA(), first.botB()));
+            assertEquals(EndReason.TURNS_PLAYED, first.result().reason());
+            assertEquals(Set.of("hung1", "hung2"), Set.of(second.botA(), second.botB()));
+            assertEquals(EndReason.MISSED_TURNS, second.result().reason());
+        }
+    }
+
+    @Test
+    void botThatLeftDuringAMatchIsNotPairedAgain() throws Exception {
+        RawClient leaving = RawClient.joined(server.port(), "leaving");
+        RawClient staying = RawClient.joined(server.port(), "staying");
+        leaving.disconnect();
+        staying.send(stay(staying.expect("turn")));
+        assertEquals("staying", winnerOf(nextReport()));
+        staying.expect("end");
+
+        startBot("greedy", new GreedyStrategy());
+        staying.expect("turn");
+        staying.disconnect();
+        MatchReport next = nextReport();
+        assertEquals(Set.of("staying", "greedy"), Set.of(next.botA(), next.botB()));
+    }
+
     private static ServerConfig config(Duration pingInterval) {
-        return new ServerConfig(0, RawClient.KEY, RULES, pingInterval);
+        return new ServerConfig(0, RawClient.KEY, RULES, pingInterval, Duration.ofMillis(10));
     }
 
     private void startBot(String name, Strategy strategy) {
-        URI uri = URI.create("ws://localhost:" + server.port() + "/bot");
+        startBot(server.port(), name, strategy);
+    }
+
+    private static void startBot(int port, String name, Strategy strategy) {
+        URI uri = URI.create("ws://localhost:" + port + "/bot");
         Thread.startVirtualThread(() -> new BotClient(uri, name, RawClient.KEY, strategy).run());
     }
 

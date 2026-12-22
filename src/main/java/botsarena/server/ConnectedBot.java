@@ -6,7 +6,7 @@ import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.WriteCallback;
 
 /** A bot connected over WebSocket. */
-final class ConnectedBot {
+final class ConnectedBot implements Contestant {
 
     private final Session socket;
     private final BotSession session;
@@ -24,8 +24,14 @@ final class ConnectedBot {
         };
     }
 
-    String name() {
+    @Override
+    public String name() {
         return session.name();
+    }
+
+    @Override
+    public boolean isConnected() {
+        return session.isConnected();
     }
 
     BotSession session() {

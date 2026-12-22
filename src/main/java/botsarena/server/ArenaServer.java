@@ -5,6 +5,7 @@ import botsarena.match.MatchResult;
 import botsarena.match.MatchRunner;
 import io.javalin.Javalin;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,6 +25,7 @@ public final class ArenaServer implements AutoCloseable {
     private final ServerConfig config;
     private final Consumer<MatchReport> onMatchFinished;
     private final BotRegistry registry = new BotRegistry();
+    private final Matchmaker<ConnectedBot> matchmaker;
     private final ExecutorService matches = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService pinger = Executors.newSingleThreadScheduledExecutor();
     private final Javalin app;
@@ -31,8 +33,8 @@ public final class ArenaServer implements AutoCloseable {
     public ArenaServer(ServerConfig config, Consumer<MatchReport> onMatchFinished) {
         this.config = config;
         this.onMatchFinished = onMatchFinished;
-        Lobby lobby = new Lobby((a, b) -> matches.submit(() -> play(a, b)));
-        BotEndpoint endpoint = new BotEndpoint(config, registry, lobby);
+        this.matchmaker = new Matchmaker<>((a, b) -> matches.submit(() -> playAndReturn(a, b)));
+        BotEndpoint endpoint = new BotEndpoint(config, registry, matchmaker);
         this.app = Javalin.create(javalin -> {
             javalin.showJavalinBanner = false;
             javalin.jetty.modifyWebSocketServletFactory(
@@ -58,8 +60,19 @@ public final class ArenaServer implements AutoCloseable {
         app.stop();
     }
 
-    private void play(ConnectedBot botA, ConnectedBot botB) {
+    private void playAndReturn(ConnectedBot botA, ConnectedBot botB) {
         String matchId = UUID.randomUUID().toString();
+        try {
+            play(matchId, botA, botB);
+            Thread.sleep(config.matchBreak());
+            matchmaker.enter(List.of(botA, botB));
+        } catch (InterruptedException e) {
+            LOG.info("Match {} interrupted by server shutdown", matchId);
+        }
+    }
+
+    private void play(String matchId, ConnectedBot botA, ConnectedBot botB)
+            throws InterruptedException {
         try {
             LOG.info("Match {} started: {} vs {}", matchId, botA.name(), botB.name());
             MatchResult result = new MatchRunner(
@@ -69,10 +82,8 @@ public final class ArenaServer implements AutoCloseable {
             sendQuietly(botA, BotProtocol.end(matchId, Player.A, result));
             sendQuietly(botB, BotProtocol.end(matchId, Player.B, result));
             onMatchFinished.accept(new MatchReport(matchId, botA.name(), botB.name(), result));
-        } catch (InterruptedException e) {
-            LOG.info("Match {} interrupted by server shutdown", matchId);
         } catch (RuntimeException e) {
-            // Without this the executor would swallow the error without a trace.
+            // Caught here so that a failed match does not take its bots out of the game.
             LOG.error("Match {} failed", matchId, e);
         }
     }

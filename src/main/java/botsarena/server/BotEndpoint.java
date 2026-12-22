@@ -11,6 +11,7 @@ import io.javalin.websocket.WsMessageContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.List;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.WriteCallback;
 import org.slf4j.Logger;
@@ -25,12 +26,13 @@ final class BotEndpoint {
 
     private final ServerConfig config;
     private final BotRegistry registry;
-    private final Lobby lobby;
+    private final Matchmaker<ConnectedBot> matchmaker;
 
-    BotEndpoint(ServerConfig config, BotRegistry registry, Lobby lobby) {
+    BotEndpoint(ServerConfig config, BotRegistry registry,
+            Matchmaker<ConnectedBot> matchmaker) {
         this.config = config;
         this.registry = registry;
-        this.lobby = lobby;
+        this.matchmaker = matchmaker;
     }
 
     void configure(WsConfig ws, Duration idleTimeout) {
@@ -71,14 +73,14 @@ final class BotEndpoint {
         ctx.attribute(BOT, bot);
         LOG.info("Bot {} joined", bot.name());
         bot.send(BotProtocol.welcome(bot.name()));
-        lobby.enter(bot);
+        matchmaker.enter(List.of(bot));
     }
 
     private void onClose(WsCloseContext ctx) {
         ConnectedBot bot = ctx.attribute(BOT);
         if (bot != null) {
             bot.session().onDisconnect();
-            lobby.leave(bot);
+            matchmaker.leave(bot);
             registry.remove(bot);
             LOG.info("Bot {} left", bot.name());
         }

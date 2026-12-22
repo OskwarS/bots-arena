@@ -1,32 +1,40 @@
 package botsarena;
 
 import botsarena.bots.BotClient;
-import botsarena.bots.GreedyStrategy;
-import botsarena.bots.RandomStrategy;
+import botsarena.bots.Strategies;
 import botsarena.bots.Strategy;
 import botsarena.match.MatchRules;
 import botsarena.server.ArenaServer;
 import botsarena.server.ServerConfig;
 import java.net.URI;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class Main {
 
+    private static final Logger LOG = LoggerFactory.getLogger(Main.class);
+    private static final Duration RECONNECT_DELAY = Duration.ofSeconds(3);
     private static final String USAGE = """
             Usage:
               server                 start the arena
-              bot <strategy> <name>  connect a bot; strategies: greedy, random
-            Environment: BOT_KEY (required), PORT (7070), ARENA_URL (ws://localhost:7070/bot)""";
+              bot <strategy> <name>  connect one bot
+              bots                   connect one bot of every strategy
+            Strategies: %s
+            Environment: BOT_KEY (required), PORT (7070), ARENA_URL (ws://localhost:7070/bot)"""
+            .formatted(Strategies.NAMES);
 
     private Main() {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         try {
             if (args.length == 1 && args[0].equals("server")) {
                 startServer();
+            } else if (args.length == 1 && args[0].equals("bots")) {
+                runAllBots();
             } else if (args.length == 3 && args[0].equals("bot")) {
-                runBot(strategy(args[1]), args[2]);
+                keepPlaying(Strategies.byName(args[1]), args[2]);
             } else {
                 throw new IllegalArgumentException(USAGE);
             }
@@ -38,24 +46,37 @@ public final class Main {
 
     private static void startServer() {
         int port = Integer.parseInt(env("PORT", "7070"));
-        ServerConfig config = new ServerConfig(
-                port, System.getenv("BOT_KEY"), MatchRules.STANDARD, Duration.ofSeconds(10));
+        ServerConfig config = new ServerConfig(port, System.getenv("BOT_KEY"),
+                MatchRules.STANDARD, Duration.ofSeconds(10), Duration.ofSeconds(2));
         ArenaServer server = new ArenaServer(config, report -> { });
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         server.start();
     }
 
-    private static void runBot(Strategy strategy, String name) {
-        URI uri = URI.create(env("ARENA_URL", "ws://localhost:7070/bot"));
-        new BotClient(uri, name, env("BOT_KEY", ""), strategy).run();
+    private static void runAllBots() {
+        for (String name : Strategies.NAMES) {
+            Thread.ofPlatform().name(name).start(() -> {
+                try {
+                    keepPlaying(Strategies.byName(name), name);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
     }
 
-    private static Strategy strategy(String name) {
-        return switch (name) {
-            case "greedy" -> new GreedyStrategy();
-            case "random" -> new RandomStrategy();
-            default -> throw new IllegalArgumentException("Unknown strategy: " + name);
-        };
+    /** Reconnects forever, so bots survive a restart of the server. */
+    private static void keepPlaying(Strategy strategy, String name) throws InterruptedException {
+        URI uri = URI.create(env("ARENA_URL", "ws://localhost:7070/bot"));
+        String key = env("BOT_KEY", "");
+        while (true) {
+            try {
+                new BotClient(uri, name, key, strategy).run();
+            } catch (RuntimeException e) {
+                LOG.warn("{}: cannot connect: {}", name, e.getMessage());
+            }
+            Thread.sleep(RECONNECT_DELAY);
+        }
     }
 
     private static String env(String name, String defaultValue) {
