@@ -12,9 +12,9 @@ public final class Strategies {
 
     public static Strategy byName(String name) {
         return switch (name) {
-            case "greedy" -> new GreedyStrategy();
-            case "hunter" -> new HunterStrategy();
-            case "sweeper" -> new SweeperStrategy();
+            case "greedy" -> new SidesteppingStrategy(new GreedyStrategy());
+            case "hunter" -> new SidesteppingStrategy(new HunterStrategy());
+            case "sweeper" -> new SidesteppingStrategy(new SweeperStrategy());
             case "random" -> new RandomStrategy();
             case "broken" -> new BrokenStrategy();
             default -> throw new IllegalArgumentException(

@@ -14,7 +14,7 @@ public final class BrokenStrategy implements Strategy {
     private static final double SHORT_HANG_CHANCE = 0.03;
     private static final double LONG_HANG_CHANCE = 0.005;
 
-    private final Strategy healthy = new GreedyStrategy();
+    private final Strategy healthy = new SidesteppingStrategy(new GreedyStrategy());
 
     @Override
     public Move choose(Player me, GameState state) {

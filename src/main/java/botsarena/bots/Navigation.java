@@ -59,7 +59,7 @@ final class Navigation {
                 cell -> wanted.test(cell) && distance(mine, cell) < distance(theirs, cell));
     }
 
-    private static int distance(Position a, Position b) {
+    static int distance(Position a, Position b) {
         return Math.abs(a.x() - b.x()) + Math.abs(a.y() - b.y());
     }
 

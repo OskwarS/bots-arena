@@ -4,7 +4,7 @@ Serwer w Javie 21, na którym programy (boty) grają przeciwko sobie w walkę o 
 
 Gra jest celowo prosta. Ciekawe jest to, co dzieje się pod spodem: limity czasu, boty, które się zawieszają, tysiąc meczów naraz i widzowie, którzy nie mogą ich spowolnić.
 
-![Dwa mecze na żywo, ranking i ostatnie mecze](docs/zrzut.jpg)
+![Dwa mecze na żywo, ranking i ostatnie mecze](docs/zrzut.png)
 
 ## Uruchomienie
 

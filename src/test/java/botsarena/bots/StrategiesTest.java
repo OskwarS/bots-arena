@@ -8,9 +8,7 @@ import botsarena.game.GameState;
 import botsarena.game.Move;
 import botsarena.game.Player;
 import botsarena.game.Position;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,24 +33,28 @@ class StrategiesTest {
         assertEquals(Move.DOWN, new SweeperStrategy().choose(Player.A, rowDone));
     }
 
-    /** Bots used to meet, swap places until the last turn and leave most of the board empty. */
+    /**
+     * Two bots wanting the same cell used to stand still until the match ended. In some pairs it
+     * happened in one match out of a hundred, hence so many games.
+     */
     @ParameterizedTest
-    @CsvSource({"greedy,greedy", "greedy,hunter", "hunter,hunter", "hunter,sweeper"})
-    void botsDoNotGetStuckOnEachOther(String a, String b) {
-        for (int i = 0; i < 20; i++) {
+    @CsvSource({"greedy,greedy", "greedy,hunter", "greedy,sweeper", "hunter,hunter",
+        "hunter,sweeper", "sweeper,sweeper"})
+    void botsDoNotBlockEachOtherForLong(String a, String b) {
+        for (int i = 0; i < 300; i++) {
             Strategy botA = Strategies.byName(a);
             Strategy botB = Strategies.byName(b);
             Game game = new Game(GameConfig.STANDARD);
-            Set<Position> visitedLate = new HashSet<>();
+            int standstill = 0;
             while (!game.isFinished()) {
-                GameState state = game.state();
-                if (state.turn() >= 140) {
-                    visitedLate.add(state.positionA());
-                    visitedLate.add(state.positionB());
-                }
-                game.play(botA.choose(Player.A, state), botB.choose(Player.B, state));
+                GameState before = game.state();
+                game.play(botA.choose(Player.A, before), botB.choose(Player.B, before));
+                GameState after = game.state();
+                boolean nobodyMoved = before.positionA().equals(after.positionA())
+                        && before.positionB().equals(after.positionB());
+                standstill = nobodyMoved ? standstill + 1 : 0;
+                assertTrue(standstill < 50, "blocked at " + after.positionA() + after.positionB());
             }
-            assertTrue(visitedLate.size() >= 15, "stuck on " + visitedLate);
         }
     }
 
