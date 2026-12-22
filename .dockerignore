@@ -1,0 +1,7 @@
+target
+.git
+.idea
+docs
+*.db*
+.env
+PROMPT.md

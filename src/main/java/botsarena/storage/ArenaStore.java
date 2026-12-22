@@ -16,17 +16,21 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Saves matches and the ranking in an SQLite file.
  *
  * <p>SQLite allows one writer at a time anyway, so a single connection guarded by a lock is enough.
+ * It is a ReentrantLock on purpose: in Java 21 a virtual thread waiting for {@code synchronized}
+ * keeps its carrier thread busy, so matches queueing here to be saved stalled all other matches.
  */
 public final class ArenaStore implements AutoCloseable {
 
     private static final String SUMMARY_COLUMNS =
             "id, bot_a, bot_b, winner, reason, score_a, score_b, turns, finished_at";
 
+    private final ReentrantLock lock = new ReentrantLock();
     private final Connection connection;
     private final int matchesToKeep;
 
@@ -75,22 +79,27 @@ public final class ArenaStore implements AutoCloseable {
     }
 
     /** Saves the match and both ratings in one transaction: either everything or nothing. */
-    public synchronized void save(MatchReport report) {
+    public void save(MatchReport report) {
+        lock.lock();
         try {
-            connection.setAutoCommit(false);
             try {
-                insertMatch(report);
-                updateRatings(report);
-                deleteOldMatches();
-                connection.commit();
-            } catch (SQLException | RuntimeException e) {
-                connection.rollback();
-                throw e;
-            } finally {
-                connection.setAutoCommit(true);
+                connection.setAutoCommit(false);
+                try {
+                    insertMatch(report);
+                    updateRatings(report);
+                    deleteOldMatches();
+                    connection.commit();
+                } catch (SQLException | RuntimeException e) {
+                    connection.rollback();
+                    throw e;
+                } finally {
+                    connection.setAutoCommit(true);
+                }
+            } catch (SQLException e) {
+                throw new StorageException("Cannot save match " + report.matchId(), e);
             }
-        } catch (SQLException e) {
-            throw new StorageException("Cannot save match " + report.matchId(), e);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -164,53 +173,68 @@ public final class ArenaStore implements AutoCloseable {
     }
 
     /** Returns all bots, the best first. */
-    public synchronized List<RankingEntry> ranking() {
-        try (Statement statement = connection.createStatement();
-                ResultSet row = statement.executeQuery("SELECT name, rating, wins, draws, losses"
-                        + " FROM bots ORDER BY rating DESC, name")) {
-            List<RankingEntry> ranking = new ArrayList<>();
-            while (row.next()) {
-                ranking.add(new RankingEntry(row.getString("name"), row.getDouble("rating"),
-                        row.getInt("wins"), row.getInt("draws"), row.getInt("losses")));
+    public List<RankingEntry> ranking() {
+        lock.lock();
+        try {
+            try (Statement statement = connection.createStatement();
+                    ResultSet row = statement.executeQuery("SELECT name, rating, wins, draws, losses"
+                            + " FROM bots ORDER BY rating DESC, name")) {
+                List<RankingEntry> ranking = new ArrayList<>();
+                while (row.next()) {
+                    ranking.add(new RankingEntry(row.getString("name"), row.getDouble("rating"),
+                            row.getInt("wins"), row.getInt("draws"), row.getInt("losses")));
+                }
+                return ranking;
+            } catch (SQLException e) {
+                throw new StorageException("Cannot read the ranking", e);
             }
-            return ranking;
-        } catch (SQLException e) {
-            throw new StorageException("Cannot read the ranking", e);
+        } finally {
+            lock.unlock();
         }
     }
 
     /** Returns the latest matches, the newest first. */
-    public synchronized List<MatchSummary> recentMatches(int limit) {
-        try (PreparedStatement select = connection.prepareStatement(
-                "SELECT " + SUMMARY_COLUMNS + " FROM matches ORDER BY seq DESC LIMIT ?")) {
-            select.setInt(1, limit);
-            try (ResultSet row = select.executeQuery()) {
-                List<MatchSummary> matches = new ArrayList<>();
-                while (row.next()) {
-                    matches.add(readSummary(row));
+    public List<MatchSummary> recentMatches(int limit) {
+        lock.lock();
+        try {
+            try (PreparedStatement select = connection.prepareStatement(
+                    "SELECT " + SUMMARY_COLUMNS + " FROM matches ORDER BY seq DESC LIMIT ?")) {
+                select.setInt(1, limit);
+                try (ResultSet row = select.executeQuery()) {
+                    List<MatchSummary> matches = new ArrayList<>();
+                    while (row.next()) {
+                        matches.add(readSummary(row));
+                    }
+                    return matches;
                 }
-                return matches;
+            } catch (SQLException e) {
+                throw new StorageException("Cannot read recent matches", e);
             }
-        } catch (SQLException e) {
-            throw new StorageException("Cannot read recent matches", e);
+        } finally {
+            lock.unlock();
         }
     }
 
-    public synchronized Optional<SavedMatch> findMatch(String id) {
-        try (PreparedStatement select = connection.prepareStatement(
-                "SELECT * FROM matches WHERE id = ?")) {
-            select.setString(1, id);
-            try (ResultSet row = select.executeQuery()) {
-                if (!row.next()) {
-                    return Optional.empty();
+    public Optional<SavedMatch> findMatch(String id) {
+        lock.lock();
+        try {
+            try (PreparedStatement select = connection.prepareStatement(
+                    "SELECT * FROM matches WHERE id = ?")) {
+                select.setString(1, id);
+                try (ResultSet row = select.executeQuery()) {
+                    if (!row.next()) {
+                        return Optional.empty();
+                    }
+                    GameConfig game = new GameConfig(row.getInt("board_width"),
+                            row.getInt("board_height"), row.getInt("turn_limit"));
+                    return Optional.of(new SavedMatch(
+                            readSummary(row), game, MoveCodec.decode(row.getString("moves"))));
                 }
-                GameConfig game = new GameConfig(row.getInt("board_width"),
-                        row.getInt("board_height"), row.getInt("turn_limit"));
-                return Optional.of(new SavedMatch(
-                        readSummary(row), game, MoveCodec.decode(row.getString("moves"))));
+            } catch (SQLException e) {
+                throw new StorageException("Cannot read match " + id, e);
             }
-        } catch (SQLException e) {
-            throw new StorageException("Cannot read match " + id, e);
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -225,11 +249,16 @@ public final class ArenaStore implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
+    public void close() {
+        lock.lock();
         try {
-            connection.close();
-        } catch (SQLException e) {
-            throw new StorageException("Cannot close the database", e);
+            try {
+                connection.close();
+            } catch (SQLException e) {
+                throw new StorageException("Cannot close the database", e);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 }

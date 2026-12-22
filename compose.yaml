@@ -1,0 +1,62 @@
+# Start everything with: docker compose up --build
+# The page is then available at http://localhost:7070
+
+x-bot: &bot
+  image: bots-arena
+  environment:
+    ARENA_URL: ws://arena:7070/bot
+    BOT_KEY: ${BOT_KEY:-local-only-key}
+  depends_on:
+    arena:
+      condition: service_healthy
+  # Every bot is a separate container with limits of its own: a faulty one cannot take
+  # memory or processor time away from the server and the other bots.
+  mem_limit: 128m
+  cpus: 0.5
+  pids_limit: 100
+  read_only: true
+  tmpfs: /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  arena:
+    build: .
+    image: bots-arena
+    environment:
+      # Set your own BOT_KEY before making the server public.
+      BOT_KEY: ${BOT_KEY:-local-only-key}
+    ports:
+      # Only this computer can connect, because the default key is public.
+      - "127.0.0.1:7070:7070"
+    volumes:
+      - arena-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/api/ranking"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  greedy:
+    <<: *bot
+    command: ["bot", "greedy", "greedy"]
+  hunter:
+    <<: *bot
+    command: ["bot", "hunter", "hunter"]
+  sweeper:
+    <<: *bot
+    command: ["bot", "sweeper", "sweeper"]
+  random:
+    <<: *bot
+    command: ["bot", "random", "random"]
+  broken:
+    <<: *bot
+    command: ["bot", "broken", "broken"]
+
+volumes:
+  arena-data:
