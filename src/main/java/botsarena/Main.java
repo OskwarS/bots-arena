@@ -8,6 +8,8 @@ import botsarena.server.ArenaServer;
 import botsarena.server.ServerConfig;
 import botsarena.storage.ArenaStore;
 import botsarena.web.ApiRoutes;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -23,6 +25,7 @@ public final class Main {
               server                 start the arena
               bot <strategy> <name>  connect one bot
               bots                   connect one bot of every strategy
+              demo                   start the arena and, as a second process, all the bots
             Strategies: %s
             Environment: BOT_KEY (required), PORT (7070), DB_PATH (arena.db),
                          ARENA_URL (ws://localhost:7070/bot)"""
@@ -37,6 +40,9 @@ public final class Main {
                 startServer();
             } else if (args.length == 1 && args[0].equals("bots")) {
                 runAllBots();
+            } else if (args.length == 1 && args[0].equals("demo")) {
+                startServer();
+                startBotsProcess();
             } else if (args.length == 3 && args[0].equals("bot")) {
                 keepPlaying(Strategies.byName(args[1]), args[2]);
             } else {
@@ -60,6 +66,25 @@ public final class Main {
             store.close();
         }));
         server.start();
+    }
+
+    /**
+     * For hosting that offers a single container. The bots are still a process of their own, so
+     * a faulty one cannot damage the server. If they crash, the server exits and gets restarted.
+     */
+    private static void startBotsProcess() {
+        ProcessBuilder command = new ProcessBuilder(
+                ProcessHandle.current().info().command().orElse("java"), "-Xmx64m",
+                "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
+                Main.class.getName(), "bots");
+        command.environment().put("ARENA_URL", "ws://localhost:" + env("PORT", "7070") + "/bot");
+        try {
+            Process bots = command.inheritIO().start();
+            Runtime.getRuntime().addShutdownHook(new Thread(bots::destroy));
+            bots.onExit().thenRun(() -> System.exit(1));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot start the bots", e);
+        }
     }
 
     private static void runAllBots() {

@@ -1,0 +1,13 @@
+# The public demo on Render's free plan: one container, no disk, so the ranking starts anew
+# whenever the service goes to sleep.
+services:
+  - type: web
+    name: bots-arena
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerCommand: java -Xmx200m -XX:+UseSerialGC -jar bots-arena.jar demo
+    healthCheckPath: /api/ranking
+    envVars:
+      - key: BOT_KEY
+        generateValue: true
