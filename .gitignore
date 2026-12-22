@@ -3,4 +3,5 @@ target/
 *.iml
 *.db
 .env
-PROMPT.md
+PROMPT.md*.db-wal
+*.db-shm

@@ -6,6 +6,7 @@ import botsarena.bots.Strategy;
 import botsarena.match.MatchRules;
 import botsarena.server.ArenaServer;
 import botsarena.server.ServerConfig;
+import botsarena.storage.ArenaStore;
 import java.net.URI;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 public final class Main {
 
     private static final Logger LOG = LoggerFactory.getLogger(Main.class);
+    private static final int MATCHES_TO_KEEP = 1000;
     private static final Duration RECONNECT_DELAY = Duration.ofSeconds(3);
     private static final String USAGE = """
             Usage:
@@ -21,7 +23,8 @@ public final class Main {
               bot <strategy> <name>  connect one bot
               bots                   connect one bot of every strategy
             Strategies: %s
-            Environment: BOT_KEY (required), PORT (7070), ARENA_URL (ws://localhost:7070/bot)"""
+            Environment: BOT_KEY (required), PORT (7070), DB_PATH (arena.db),
+                         ARENA_URL (ws://localhost:7070/bot)"""
             .formatted(Strategies.NAMES);
 
     private Main() {
@@ -48,8 +51,12 @@ public final class Main {
         int port = Integer.parseInt(env("PORT", "7070"));
         ServerConfig config = new ServerConfig(port, System.getenv("BOT_KEY"),
                 MatchRules.STANDARD, Duration.ofSeconds(10), Duration.ofSeconds(2));
-        ArenaServer server = new ArenaServer(config, report -> { });
-        Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+        ArenaStore store = new ArenaStore(env("DB_PATH", "arena.db"), MATCHES_TO_KEEP);
+        ArenaServer server = new ArenaServer(config, store::save);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.close();
+            store.close();
+        }));
         server.start();
     }
 

@@ -5,6 +5,7 @@ import botsarena.match.MatchResult;
 import botsarena.match.MatchRunner;
 import io.javalin.Javalin;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -56,8 +57,20 @@ public final class ArenaServer implements AutoCloseable {
     @Override
     public void close() {
         pinger.shutdownNow();
-        matches.shutdownNow();
+        stopMatches();
         app.stop();
+    }
+
+    /** Interrupted matches are abandoned; a result being saved right now gets time to finish. */
+    private void stopMatches() {
+        matches.shutdownNow();
+        try {
+            if (!matches.awaitTermination(3, TimeUnit.SECONDS)) {
+                LOG.warn("Some matches did not stop in time");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void playAndReturn(ConnectedBot botA, ConnectedBot botB) {
@@ -81,7 +94,8 @@ public final class ArenaServer implements AutoCloseable {
                     winnerName(result, botA, botB), result.reason(), result.moves().size());
             sendQuietly(botA, BotProtocol.end(matchId, Player.A, result));
             sendQuietly(botB, BotProtocol.end(matchId, Player.B, result));
-            onMatchFinished.accept(new MatchReport(matchId, botA.name(), botB.name(), result));
+            onMatchFinished.accept(new MatchReport(matchId, botA.name(), botB.name(),
+                    config.rules().game(), Instant.now(), result));
         } catch (RuntimeException e) {
             // Caught here so that a failed match does not take its bots out of the game.
             LOG.error("Match {} failed", matchId, e);
